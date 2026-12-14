@@ -18,6 +18,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.itextpdf.kernel.exceptions.BadPasswordException
 import com.itextpdf.kernel.utils.XmlProcessorCreator
 import com.ornament.pdfeditor.R
 import com.ornament.pdfeditor.bridge.PDFEditorOptions
@@ -355,6 +356,23 @@ class PDFEditorView(context: Context) : ConstraintLayout(context) {
     onSavePDFAction = action
   }
 
+  // A file the editor could not open: `reason` is REASON_ENCRYPTED when it
+  // needs a password to open, REASON_UNREADABLE otherwise; `error` is the
+  // exception class, for diagnostics. It carries no path: file names of lab
+  // results can hold personal data.
+  data class LoadFailure(val reason: String, val error: String) {
+    companion object {
+      const val REASON_ENCRYPTED = "encrypted"
+      const val REASON_UNREADABLE = "unreadable"
+    }
+  }
+
+  private var onLoadErrorAction: (failures: List<LoadFailure>, loadedCount: Int) -> Unit = { _, _ -> }
+
+  fun onLoadError(action: (failures: List<LoadFailure>, loadedCount: Int) -> Unit) {
+    onLoadErrorAction = action
+  }
+
   private var onSelectionChangedAction: (count: Int) -> Unit = {}
 
   fun onSelectionChanged(action: (count: Int) -> Unit) {
@@ -438,15 +456,28 @@ class PDFEditorView(context: Context) : ConstraintLayout(context) {
     if (filePaths.isEmpty()) {
       return
     }
+    val failures = mutableListOf<LoadFailure>()
     filePaths.forEach { path ->
       try {
         documents.add(Document.create(path, context.contentResolver))
-      } catch (_: Throwable) {
+      } catch (error: Throwable) {
         // Skip unreadable paths (e.g. cache file that was unlinked by an
-        // earlier editor session) rather than aborting the whole rebuild.
+        // earlier editor session) rather than aborting the whole rebuild, and
+        // report them, so JS can explain an editor left without the file.
+        // iText throws BadPasswordException and PdfRenderer SecurityException
+        // for a PDF that needs a password to open.
+        val reason = if (error is BadPasswordException || error is SecurityException) {
+          LoadFailure.REASON_ENCRYPTED
+        } else {
+          LoadFailure.REASON_UNREADABLE
+        }
+        failures.add(LoadFailure(reason, error.javaClass.simpleName))
       }
     }
     recalculateDocumentLayout()
+    if (failures.isNotEmpty()) {
+      onLoadErrorAction(failures, documents.size)
+    }
   }
 
   private fun recalculateDocumentLayout() {

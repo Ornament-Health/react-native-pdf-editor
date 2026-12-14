@@ -48,6 +48,14 @@ export interface PDFSaveFailure {
   step: 'load' | 'render' | 'serialize' | 'parse' | 'write';
 }
 
+// A file the editor could not open. `encrypted`: it needs a password to open.
+// `unreadable`: any other failure. `error` is the native exception class, for
+// diagnostics. Android only; iOS does not report load failures yet.
+export interface PDFLoadFailure {
+  reason: 'encrypted' | 'unreadable';
+  error: string;
+}
+
 interface RNComponentProps {
   style: StyleProp<ViewStyle>;
   options: PDFEditorOptions;
@@ -57,6 +65,10 @@ interface RNComponentProps {
   // aggregate number of included pages across every document, so a value of 0
   // means the user has excluded every page in every document.
   onSelectionChange?: (selectedCount: number) => void;
+  // Fires after loading `options.files` when some of them could not be
+  // opened; the editor shows the rest. `loadedCount` is the number of files it
+  // did open, so 0 means the editor is empty.
+  onLoadError?: (failures: PDFLoadFailure[], loadedCount: number) => void;
 }
 
 interface ExtRef {
@@ -67,10 +79,13 @@ interface ExtRef {
   setEditMode(isEdit: boolean): void;
 }
 
-interface RNComponentManagerProps
-  extends Omit<RNComponentProps, 'onSavePDF' | 'onSelectionChange'> {
+interface RNComponentManagerProps extends Omit<
+  RNComponentProps,
+  'onSavePDF' | 'onSelectionChange' | 'onLoadError'
+> {
   onSavePDF(event: SyntheticEvent): void;
   onPageSelectionChange(event: SyntheticEvent): void;
+  onLoadError(event: SyntheticEvent): void;
 }
 
 const RNComponentViewManager =
@@ -78,7 +93,10 @@ const RNComponentViewManager =
 type PDFEVRef = React.ComponentRef<typeof RNComponentViewManager>;
 
 export const PDFEditorView = forwardRef<ExtRef, RNComponentProps>(
-  ({ onSavePDF, onSelectionChange, options, ...props }, extRef) => {
+  (
+    { onSavePDF, onSelectionChange, onLoadError, options, ...props },
+    extRef
+  ) => {
     const mergedOptions = useMemo(
       () => ({
         ...DEFAULT_OPTIONS,
@@ -203,6 +221,16 @@ export const PDFEditorView = forwardRef<ExtRef, RNComponentProps>(
             getSelectedCount(event.nativeEvent as { count?: number })
           )
         }
+        onLoadError={(event: SyntheticEvent) => {
+          const { failures, loadedCount } = event.nativeEvent as {
+            failures?: PDFLoadFailure[];
+            loadedCount?: number;
+          };
+          onLoadError?.(
+            Array.isArray(failures) ? failures : [],
+            typeof loadedCount === 'number' ? loadedCount : 0
+          );
+        }}
         {...props}
       />
     );

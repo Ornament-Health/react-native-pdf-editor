@@ -101,7 +101,11 @@ class PdfDocument(
 
     init {
         FileInputStream(parcelFileDescriptor.fileDescriptor).also { inputFileStream ->
-          pdfDocument = PdfDocument(PdfReader(inputFileStream))
+          // A PDF protected only by an owner password opens without one, as
+          // in any viewer. Unethical reading lets save() copy its pages despite
+          // the owner's restrictions; without it the user cannot send the file.
+          // A PDF that needs a password to open still throws BadPasswordException.
+          pdfDocument = PdfDocument(PdfReader(inputFileStream).setUnethicalReading(true))
           inputFileStream.close()
         }
         renderer = PdfRenderer(parcelFileDescriptor)
