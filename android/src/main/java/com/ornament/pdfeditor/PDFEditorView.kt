@@ -369,6 +369,11 @@ class PDFEditorView(context: Context) : ConstraintLayout(context) {
 
   private var onLoadErrorAction: (failures: List<LoadFailure>, loadedCount: Int) -> Unit = { _, _ -> }
 
+  // The paths the last onLoadError was emitted for. While no file opened,
+  // every viewport size change rebuilds the documents; this keeps JS from
+  // getting the same failure again.
+  private var reportedFailurePaths: List<String>? = null
+
   fun onLoadError(action: (failures: List<LoadFailure>, loadedCount: Int) -> Unit) {
     onLoadErrorAction = action
   }
@@ -464,9 +469,10 @@ class PDFEditorView(context: Context) : ConstraintLayout(context) {
         // Skip unreadable paths (e.g. cache file that was unlinked by an
         // earlier editor session) rather than aborting the whole rebuild, and
         // report them, so JS can explain an editor left without the file.
-        // iText throws BadPasswordException and PdfRenderer SecurityException
-        // for a PDF that needs a password to open.
-        val reason = if (error is BadPasswordException || error is SecurityException) {
+        // iText throws BadPasswordException for a PDF that needs a password to
+        // open, before PdfRenderer sees the file. A SecurityException here comes
+        // from ContentResolver (no grant for the URI), so it stays `unreadable`.
+        val reason = if (error is BadPasswordException) {
           LoadFailure.REASON_ENCRYPTED
         } else {
           LoadFailure.REASON_UNREADABLE
@@ -475,7 +481,8 @@ class PDFEditorView(context: Context) : ConstraintLayout(context) {
       }
     }
     recalculateDocumentLayout()
-    if (failures.isNotEmpty()) {
+    if (failures.isNotEmpty() && reportedFailurePaths != filePaths) {
+      reportedFailurePaths = filePaths
       onLoadErrorAction(failures, documents.size)
     }
   }
