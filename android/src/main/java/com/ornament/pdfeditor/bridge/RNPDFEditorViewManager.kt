@@ -29,6 +29,24 @@ class RNPDFEditorViewManager : SimpleViewManager<PDFEditorView>() {
                     event
                 )
             }
+            onLoadError { failures, loadedCount ->
+                val event = Arguments.createMap()
+                val failuresArray = Arguments.createArray().apply {
+                    failures.forEach { failure ->
+                        pushMap(Arguments.createMap().apply {
+                            putString("reason", failure.reason)
+                            putString("error", failure.error)
+                        })
+                    }
+                }
+                event.putArray("failures", failuresArray)
+                event.putInt("loadedCount", loadedCount)
+                reactContext.getJSModule(RCTEventEmitter::class.java).receiveEvent(
+                    id,
+                    "loadError",
+                    event
+                )
+            }
             onSelectionChanged { count ->
                 val event = Arguments.createMap()
                 event.putInt("count", count)
@@ -60,6 +78,13 @@ class RNPDFEditorViewManager : SimpleViewManager<PDFEditorView>() {
                 MapBuilder.of(
                     "phasedRegistrationNames",
                     MapBuilder.of("bubbled", "onPageSelectionChange")
+                )
+            )
+            .put(
+                "loadError",
+                MapBuilder.of(
+                    "phasedRegistrationNames",
+                    MapBuilder.of("bubbled", "onLoadError")
                 )
             )
             .build())
